@@ -28,3 +28,30 @@
 ## Contributing
 
 For contributing to the repo, please see the [contributing guide](./CONTRIBUTING.md)
+
+## Workers Café Customer Consumption & Follow-Up System
+
+This repository now includes a production-oriented Workers Café application shell with role-based dashboards, fast meal check-in, customer portal, payments, follow-up, reports, audit, and settings modules on the main route.
+
+### Test accounts
+
+| Role | Email | Password |
+| --- | --- | --- |
+| Super Admin | admin@workerscafe.test | Admin@123 |
+| Café Manager | manager@workerscafe.test | Manager@123 |
+| Café Staff | staff@workerscafe.test | Staff@123 |
+| Accountant | finance@workerscafe.test | Finance@123 |
+| HR | hr@workerscafe.test | Hr@123 |
+| Customer | customer@workerscafe.test | Customer@123 |
+
+### Database design
+
+The Prisma schema includes normalized café models for roles, users, customers, departments, meal types/prices, consumption, attendance, payments, balance ledger, follow-ups, notifications, announcements, audit logs, and settings. Business rules such as meal limits, meal prices, payment methods, and duplicate prevention are modeled as settings instead of being permanently hard-coded.
+
+### Setup
+
+1. Install dependencies with `pnpm install`.
+2. Set `DATABASE_URL` to a PostgreSQL database.
+3. Run `pnpm prisma migrate dev` to create database objects.
+4. Run or adapt `prisma/seed-workers-cafe.ts` to load the listed demo accounts and sample data.
+5. Run `pnpm dev` and open the main route.
