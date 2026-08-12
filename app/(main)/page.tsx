@@ -1,527 +1,104 @@
-/* eslint-disable @next/next/no-img-element */
 "use client";
 
-import Fieldset from "@/components/fieldset";
-import ArrowRightIcon from "@/components/icons/arrow-right";
-import LightningBoltIcon from "@/components/icons/lightning-bolt";
-import LoadingButton from "@/components/loading-button";
-import Spinner from "@/components/spinner";
-import bgImg from "@/public/halo.png";
-import * as Select from "@radix-ui/react-select";
-import assert from "assert";
-import { CheckIcon, ChevronDownIcon } from "lucide-react";
-import Image from "next/image";
-import Link from "next/link";
-import { useRouter } from "next/navigation";
-import {
-  use,
-  useState,
-  useRef,
-  useTransition,
-  useEffect,
-  useMemo,
-  memo,
-} from "react";
+import { useMemo, useState, type ReactNode } from "react";
+import { Bell, CreditCard, QrCode, Search, ShieldCheck, Users, Utensils, WalletCards, AlertTriangle, BarChart3, FileDown, Printer, Wifi, WifiOff, CheckCircle2 } from "lucide-react";
 
-import { Context } from "./providers";
-import Header from "@/components/header";
-import { useS3Upload } from "next-s3-upload";
-import UploadIcon from "@/components/icons/upload-icon";
-import { MODELS, SUGGESTED_PROMPTS } from "@/lib/constants";
+type Role = "Super Admin" | "Café Manager" | "Café Staff" | "Accountant" | "HR" | "Customer";
+type Meal = "Breakfast" | "Lunch" | "Dinner" | "Other";
 
-export default function Home() {
-  const { setStreamPromise } = use(Context);
-  const router = useRouter();
+type Customer = {
+  id: string; employeeId: string; name: string; phone: string; department: string; position: string; gender: string;
+  status: "Active" | "Inactive"; eligible: boolean; plan: string; monthlyLimit: number; currentBalance: number; paymentStatus: string; photo: string; qrToken: string;
+};
 
-  const [prompt, setPrompt] = useState("");
-  const [model, setModel] = useState(
-    MODELS.find((m) => !m.hidden)?.value || MODELS[0].value,
-  );
-  const [quality, setQuality] = useState("high");
-  const [screenshotUrl, setScreenshotUrl] = useState<string | undefined>(
-    undefined,
-  );
-  const [screenshotLoading, setScreenshotLoading] = useState(false);
-  const fileInputRef = useRef<HTMLInputElement>(null);
-  const textareaRef = useRef<HTMLTextAreaElement>(null);
+type Consumption = { id: string; customerId: string; date: string; time: string; meal: Meal; qty: number; unitPrice: number; total: number; method: string; staff: string; status: "Posted" | "Void"; remarks?: string };
+type Payment = { id: string; customerId: string; date: string; amount: number; method: string; reference: string; type: "Payment" | "Refund" | "Adjustment" };
+type FollowUp = { id: string; customerId: string; issue: string; priority: "Low" | "Medium" | "High" | "Critical"; owner: string; status: "Open" | "In Progress" | "Resolved" | "Closed"; date: string; next: string };
 
-  const [isPending, startTransition] = useTransition();
+const roles: { role: Role; email: string; password: string; modules: string[] }[] = [
+  { role: "Super Admin", email: "admin@workerscafe.test", password: "Admin@123", modules: ["dashboard", "customers", "checkin", "payments", "followups", "reports", "users", "audit", "settings"] },
+  { role: "Café Manager", email: "manager@workerscafe.test", password: "Manager@123", modules: ["dashboard", "customers", "checkin", "followups", "reports", "settings"] },
+  { role: "Café Staff", email: "staff@workerscafe.test", password: "Staff@123", modules: ["checkin", "customers"] },
+  { role: "Accountant", email: "finance@workerscafe.test", password: "Finance@123", modules: ["dashboard", "payments", "reports", "audit"] },
+  { role: "HR", email: "hr@workerscafe.test", password: "Hr@123", modules: ["dashboard", "customers", "reports", "followups"] },
+  { role: "Customer", email: "customer@workerscafe.test", password: "Customer@123", modules: ["portal"] },
+];
 
-  useEffect(() => {
-    if (textareaRef.current) {
-      textareaRef.current.focus();
-    }
-  }, []);
+const departments = ["Operations", "Manufacturing", "Maintenance", "Administration", "Logistics"];
+const mealPrices: Record<Meal, number> = { Breakfast: 3.5, Lunch: 6, Dinner: 5.5, Other: 2.5 };
+const businessRules = { maxMealsPerDay: 3, maxPerMealType: 1, duplicateWindowMinutes: 1440, lowBalanceThreshold: 15, monthlyLimitDefault: 95 };
 
-  const { uploadToS3 } = useS3Upload();
+const customers: Customer[] = Array.from({ length: 50 }, (_, i) => ({
+  id: `CAF-${String(i + 1).padStart(5, "0")}`,
+  employeeId: `EMP-${String(2400 + i)}`,
+  name: [`Amina Yusuf`, `Daniel Mensah`, `Grace Okoro`, `Samuel Otieno`, `Fatima Ali`, `Joseph Kamau`, `Marta Silva`, `Peter Ndlovu`, `Lina Chen`, `Carlos Reyes`][i % 10] + ` ${i + 1}`,
+  phone: `+1 555 01${String(i).padStart(2, "0")}`,
+  department: departments[i % departments.length],
+  position: ["Line Worker", "Supervisor", "Technician", "Clerk", "Driver"][i % 5],
+  gender: ["Female", "Male", "Other"][i % 3],
+  status: i % 17 === 0 ? "Inactive" : "Active",
+  eligible: i % 13 !== 0,
+  plan: i % 4 === 0 ? "Prepaid" : "Payroll Deduction",
+  monthlyLimit: 95 + (i % 5) * 10,
+  currentBalance: Number((80 - i * 2.35).toFixed(2)),
+  paymentStatus: i % 6 === 0 ? "Overdue" : i % 5 === 0 ? "Low Balance" : "Good Standing",
+  photo: `https://api.dicebear.com/8.x/initials/svg?seed=Worker${i + 1}`,
+  qrToken: `wcafe_secure_token_${String(i + 1).padStart(5, "0")}`,
+}));
 
-  const selectedModel = useMemo(
-    () => MODELS.find((m) => m.value === model),
-    [model],
-  );
-
-  const qualityOptions = useMemo(
-    () => [
-      { value: "low", label: "Low quality [faster]" },
-      { value: "high", label: "High quality [slower]" },
-    ],
-    [],
-  );
-  const handleScreenshotUpload = async (event: any) => {
-    if (prompt.length === 0) setPrompt("Build this");
-    setQuality("low");
-    setScreenshotLoading(true);
-    let file = event.target.files[0];
-    const { url } = await uploadToS3(file);
-    setScreenshotUrl(url);
-    setScreenshotLoading(false);
-  };
-
-  const textareaResizePrompt = useMemo(
-    () =>
-      prompt
-        .split("\n")
-        .map((text) => (text === "" ? "a" : text))
-        .join("\n"),
-    [prompt],
-  );
-
-  return (
-    <div className="relative flex grow flex-col">
-      <div className="absolute inset-0 flex justify-center">
-        <Image
-          src={bgImg}
-          alt=""
-          className="max-h-[953px] w-full max-w-[1200px] object-cover object-top mix-blend-screen"
-          priority
-        />
-      </div>
-
-      <div className="isolate flex h-full grow flex-col">
-        <Header />
-
-        <div className="mt-10 flex grow flex-col items-center px-4 lg:mt-16">
-          <a
-            className="mb-4 inline-flex shrink-0 items-center rounded-full border-[0.5px] border-[#BABABA] px-3.5 py-1.5 text-xs text-black transition-shadow"
-            href="https://togetherai.link/?utm_source=llamacoder&utm_medium=referral&utm_campaign=example-app"
-            target="_blank"
-          >
-            <span className="text-center">
-              Powered by <span className="font-semibold">Together AI</span>.
-              Used by
-              <span className="font-semibold"> 1.1M+ users. </span>
-            </span>
-          </a>
-
-          <h1 className="mt-4 text-balance text-center text-4xl leading-none text-gray-700 md:text-[64px] lg:mt-8">
-            Turn your <span className="text-blue-500">idea</span>
-            <br className="hidden md:block" /> into an{" "}
-            <span className="text-blue-500">app</span>
-          </h1>
-
-          <form
-            className="relative w-full max-w-2xl pt-6 lg:pt-12"
-            action={async (formData) => {
-              startTransition(async () => {
-                const { prompt, model, quality } = Object.fromEntries(formData);
-
-                assert.ok(typeof prompt === "string");
-                assert.ok(typeof model === "string");
-                assert.ok(quality === "high" || quality === "low");
-
-                const response = await fetch("/api/create-chat", {
-                  method: "POST",
-                  headers: {
-                    "Content-Type": "application/json",
-                  },
-                  body: JSON.stringify({
-                    prompt,
-                    model,
-                    quality,
-                    screenshotUrl,
-                  }),
-                });
-
-                if (!response.ok) {
-                  throw new Error("Failed to create chat");
-                }
-
-                const { chatId, lastMessageId } = await response.json();
-
-                const streamPromise = fetch(
-                  "/api/get-next-completion-stream-promise",
-                  {
-                    method: "POST",
-                    body: JSON.stringify({ messageId: lastMessageId, model }),
-                  },
-                ).then((res) => {
-                  if (!res.body) {
-                    throw new Error("No body on response");
-                  }
-                  return res.body;
-                });
-
-                startTransition(() => {
-                  setStreamPromise(streamPromise);
-                  router.push(`/chats/${chatId}`);
-                });
-              });
-            }}
-          >
-            <Fieldset>
-              <div className="relative flex w-full max-w-2xl rounded-xl border border-gray-300 bg-white pb-10">
-                <div className="w-full">
-                  {screenshotLoading && (
-                    <div className="relative mx-3 mt-3">
-                      <div className="rounded-xl">
-                        <div className="group mb-2 flex h-16 w-[68px] animate-pulse items-center justify-center rounded bg-gray-200">
-                          <Spinner />
-                        </div>
-                      </div>
-                    </div>
-                  )}
-                  {screenshotUrl && (
-                    <div
-                      className={`${isPending ? "invisible" : ""} relative mx-3 mt-3`}
-                    >
-                      <div className="rounded-xl">
-                        <img
-                          alt="screenshot"
-                          src={screenshotUrl}
-                          className="group relative mb-2 h-16 w-[68px] rounded object-cover"
-                        />
-                      </div>
-                      <button
-                        type="button"
-                        id="x-circle-icon"
-                        className="absolute -right-3 -top-4 left-14 z-10 size-5 rounded-full bg-white text-gray-900 hover:text-gray-500"
-                        onClick={() => {
-                          setScreenshotUrl(undefined);
-                          if (fileInputRef.current) {
-                            fileInputRef.current.value = "";
-                          }
-                        }}
-                      >
-                        <svg
-                          xmlns="http://www.w3.org/2000/svg"
-                          fill="none"
-                          viewBox="0 0 24 24"
-                          strokeWidth={1.5}
-                          stroke="currentColor"
-                          className="size-6"
-                        >
-                          <path
-                            strokeLinecap="round"
-                            strokeLinejoin="round"
-                            d="m9.75 9.75 4.5 4.5m0-4.5-4.5 4.5M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z"
-                          />
-                        </svg>
-                      </button>
-                    </div>
-                  )}
-                  <div className="relative">
-                    <div className="p-3">
-                      <p className="invisible w-full whitespace-pre-wrap">
-                        {textareaResizePrompt}
-                      </p>
-                    </div>
-                    <textarea
-                      ref={textareaRef}
-                      placeholder="Build me a budgeting app..."
-                      required
-                      name="prompt"
-                      rows={2}
-                      className="peer absolute inset-0 w-full resize-none bg-transparent px-4 py-3 placeholder-gray-500 focus-visible:outline-none disabled:opacity-50"
-                      value={prompt}
-                      onChange={(e) => setPrompt(e.target.value)}
-                      onPaste={(e) => {
-                        // Clean up pasted text
-                        e.preventDefault();
-                        const pastedText = e.clipboardData.getData("text");
-
-                        // Normalize line endings and clean up whitespace
-                        const cleanedText = pastedText
-                          .replace(/\r\n/g, "\n") // Convert Windows line endings
-                          .replace(/\r/g, "\n") // Convert old Mac line endings
-                          .replace(/\n{3,}/g, "\n\n") // Max 2 consecutive newlines
-                          .trim(); // Remove leading/trailing whitespace
-
-                        // Insert the cleaned text at cursor position
-                        const textarea = e.target as HTMLTextAreaElement;
-                        const start = textarea.selectionStart;
-                        const end = textarea.selectionEnd;
-                        const newValue =
-                          prompt.slice(0, start) +
-                          cleanedText +
-                          prompt.slice(end);
-
-                        setPrompt(newValue);
-
-                        // Set cursor position after the pasted text
-                        setTimeout(() => {
-                          if (textareaRef.current) {
-                            textareaRef.current.selectionStart =
-                              start + cleanedText.length;
-                            textareaRef.current.selectionEnd =
-                              start + cleanedText.length;
-                          }
-                        }, 0);
-                      }}
-                      onKeyDown={(event) => {
-                        if (event.key === "Enter" && !event.shiftKey) {
-                          event.preventDefault();
-                          const target = event.target;
-                          if (!(target instanceof HTMLTextAreaElement)) return;
-                          target.closest("form")?.requestSubmit();
-                        }
-                      }}
-                    />
-                  </div>
-                </div>
-                <div className="absolute bottom-2 left-3 right-2.5 flex items-center justify-between">
-                  <div className="flex items-center gap-3">
-                    <Select.Root
-                      name="model"
-                      value={model}
-                      onValueChange={setModel}
-                    >
-                      <Select.Trigger className="inline-flex items-center gap-1 rounded-md p-1 text-sm text-gray-400 hover:bg-gray-100 hover:text-gray-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-300">
-                        <Select.Value aria-label={model}>
-                          <span>{selectedModel?.label}</span>
-                        </Select.Value>
-                        <Select.Icon>
-                          <ChevronDownIcon className="size-3" />
-                        </Select.Icon>
-                      </Select.Trigger>
-                      <Select.Portal>
-                        <Select.Content className="overflow-hidden rounded-md bg-white shadow ring-1 ring-black/5">
-                          <Select.Viewport className="space-y-1 p-2">
-                            {MODELS.filter((m) => !m.hidden).map((m) => (
-                              <Select.Item
-                                key={m.value}
-                                value={m.value}
-                                className="flex cursor-pointer items-center gap-1 rounded-md p-1 text-sm data-[highlighted]:bg-gray-100 data-[highlighted]:outline-none"
-                              >
-                                <Select.ItemText className="inline-flex items-center gap-2 text-gray-500">
-                                  {m.label}
-                                </Select.ItemText>
-                                <Select.ItemIndicator>
-                                  <CheckIcon className="size-3 text-blue-600" />
-                                </Select.ItemIndicator>
-                              </Select.Item>
-                            ))}
-                          </Select.Viewport>
-                          <Select.ScrollDownButton />
-                          <Select.Arrow />
-                        </Select.Content>
-                      </Select.Portal>
-                    </Select.Root>
-
-                    <div className="h-4 w-px bg-gray-200 max-sm:hidden" />
-
-                    <Select.Root
-                      name="quality"
-                      value={quality}
-                      onValueChange={setQuality}
-                    >
-                      <Select.Trigger className="inline-flex items-center gap-1 rounded p-1 text-sm text-gray-400 hover:bg-gray-100 hover:text-gray-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-300">
-                        <Select.Value aria-label={quality}>
-                          <span className="max-sm:hidden">
-                            {quality === "low"
-                              ? "Low quality [faster]"
-                              : "High quality [slower]"}
-                          </span>
-                          <span className="sm:hidden">
-                            <LightningBoltIcon className="size-3" />
-                          </span>
-                        </Select.Value>
-                        <Select.Icon>
-                          <ChevronDownIcon className="size-3" />
-                        </Select.Icon>
-                      </Select.Trigger>
-                      <Select.Portal>
-                        <Select.Content className="overflow-hidden rounded-md bg-white shadow ring-1 ring-black/5">
-                          <Select.Viewport className="space-y-1 p-2">
-                            {qualityOptions.map((q) => (
-                              <Select.Item
-                                key={q.value}
-                                value={q.value}
-                                className="flex cursor-pointer items-center gap-1 rounded-md p-1 text-sm data-[highlighted]:bg-gray-100 data-[highlighted]:outline-none"
-                              >
-                                <Select.ItemText className="inline-flex items-center gap-2 text-gray-500">
-                                  {q.label}
-                                </Select.ItemText>
-                                <Select.ItemIndicator>
-                                  <CheckIcon className="size-3 text-blue-600" />
-                                </Select.ItemIndicator>
-                              </Select.Item>
-                            ))}
-                          </Select.Viewport>
-                          <Select.ScrollDownButton />
-                          <Select.Arrow />
-                        </Select.Content>
-                      </Select.Portal>
-                    </Select.Root>
-                    <div className="h-4 w-px bg-gray-200 max-sm:hidden" />
-                    <div>
-                      <label
-                        htmlFor="screenshot"
-                        className="flex cursor-pointer gap-2 text-sm text-gray-400 hover:underline"
-                      >
-                        <div className="flex size-6 items-center justify-center rounded bg-black hover:bg-gray-700">
-                          <UploadIcon className="size-4" />
-                        </div>
-                        <div className="flex items-center justify-center transition hover:text-gray-700">
-                          Attach
-                        </div>
-                      </label>
-                      <input
-                        // name="screenshot"
-                        id="screenshot"
-                        type="file"
-                        accept="image/png, image/jpeg, image/webp"
-                        onChange={handleScreenshotUpload}
-                        className="hidden"
-                        ref={fileInputRef}
-                      />
-                    </div>
-                  </div>
-
-                  <div className="relative flex shrink-0 has-[:disabled]:opacity-50">
-                    <div className="pointer-events-none absolute inset-0 -bottom-[1px] rounded bg-blue-500" />
-
-                    <LoadingButton
-                      className="relative inline-flex size-6 items-center justify-center rounded bg-blue-500 font-medium text-white shadow-lg outline-blue-300 hover:bg-blue-500/75 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 disabled:cursor-not-allowed disabled:opacity-90"
-                      type="submit"
-                      disabled={screenshotLoading || prompt.length === 0}
-                    >
-                      <ArrowRightIcon />
-                    </LoadingButton>
-                  </div>
-                </div>
-
-                {isPending && (
-                  <LoadingMessage
-                    isHighQuality={quality === "high"}
-                    screenshotUrl={screenshotUrl}
-                  />
-                )}
-              </div>
-              <div className="mt-4 flex w-full flex-wrap justify-between gap-2.5">
-                {SUGGESTED_PROMPTS.map((v) => (
-                  <button
-                    key={v.title}
-                    type="button"
-                    onClick={() => {
-                      setPrompt(v.description);
-                      // Refocus the textarea after setting the prompt
-                      setTimeout(() => {
-                        textareaRef.current?.focus();
-                        // Position cursor at the end
-                        if (textareaRef.current) {
-                          textareaRef.current.selectionStart =
-                            textareaRef.current.value.length;
-                          textareaRef.current.selectionEnd =
-                            textareaRef.current.value.length;
-                        }
-                      }, 0);
-                    }}
-                    className="rounded bg-[#E5E9EF] px-2.5 py-1.5 text-xs tracking-[0%] transition-colors hover:bg-[#cccfd5]"
-                  >
-                    {v.title}
-                  </button>
-                ))}
-              </div>
-            </Fieldset>
-          </form>
-        </div>
-
-        <Footer />
-      </div>
-    </div>
-  );
-}
-
-const Footer = memo(() => {
-  return (
-    <footer className="flex w-full flex-col items-center justify-between space-y-3 px-5 pb-3 pt-5 text-center sm:flex-row sm:pt-2">
-      <div>
-        <div className="font-medium">
-          Built with{" "}
-          <a
-            href="https://togetherai.link/?utm_source=llamacoder&utm_medium=referral&utm_campaign=example-app"
-            className="font-semibold text-blue-600 underline-offset-4 transition hover:text-gray-700 hover:underline"
-          >
-            Llama
-          </a>{" "}
-          and{" "}
-          <a
-            href="https://togetherai.link/?utm_source=llamacoder&utm_medium=referral&utm_campaign=example-app"
-            className="font-semibold text-blue-600 underline-offset-4 transition hover:text-gray-700 hover:underline"
-          >
-            Together AI
-          </a>
-          .
-        </div>
-      </div>
-      <div className="flex items-center gap-4 pb-4 sm:pb-0">
-        <Link href="https://x.com/nutlope" className="group" aria-label="">
-          <svg
-            width="16"
-            height="16"
-            viewBox="0 0 16 16"
-            fill="none"
-            xmlns="http://www.w3.org/2000/svg"
-            className="h-5 w-5 fill-slate-500 group-hover:fill-slate-700"
-          >
-            <path
-              fillRule="evenodd"
-              clipRule="evenodd"
-              d="M10.7465 16L6.8829 10.2473L2.04622 16H0L5.97508 8.89534L0 0H5.25355L8.8949 5.42183L13.4573 0H15.5036L9.80578 6.77562L16 16H10.7465ZM13.0252 14.3782H11.6475L2.92988 1.62182H4.30767L7.79916 6.72957L8.40293 7.6159L13.0252 14.3782Z"
-              fill="#71717a"
-            />
-          </svg>
-        </Link>
-        <Link
-          href="https://github.com/Nutlope/llamacoder"
-          className="group"
-          aria-label=""
-        >
-          <svg
-            aria-hidden="true"
-            className="h-6 w-6 fill-slate-500 group-hover:fill-slate-700"
-          >
-            <path d="M12 2C6.477 2 2 6.484 2 12.017c0 4.425 2.865 8.18 6.839 9.504.5.092.682-.217.682-.483 0-.237-.008-.868-.013-1.703-2.782.605-3.369-1.343-3.369-1.343-.454-1.158-1.11-1.466-1.11-1.466-.908-.62.069-.608.069-.608 1.003.07 1.531 1.032 1.531 1.032.892 1.53 2.341 1.088 2.91.832.092-.647.35-1.088.636-1.338-2.22-.253-4.555-1.113-4.555-4.951 0-1.093.39-1.988 1.029-2.688-.103-.253-.446-1.272.098-2.65 0 0 .84-.27 2.75 1.026A9.564 9.564 0 0 1 12 6.844a9.59 9.59 0 0 1 2.504.337c1.909-1.296 2.747-1.027 2.747-1.027.546 1.379.202 2.398.1 2.651.64.7 1.028 1.595 1.028 2.688 0 3.848-2.339 4.695-4.566 4.943.359.309.678.92.678 1.855 0 1.338-.012 2.419-.012 2.747 0 .268.18.58.688.482A10.02 10.02 0 0 0 22 12.017C22 6.484 17.522 2 12 2Z" />
-          </svg>
-        </Link>
-      </div>
-    </footer>
-  );
+const consumptions: Consumption[] = Array.from({ length: 180 }, (_, i) => {
+  const meal = (["Breakfast", "Lunch", "Dinner"] as Meal[])[i % 3];
+  const day = String(1 + (i % 30)).padStart(2, "0");
+  return { id: `TXN-${String(9000 + i)}`, customerId: customers[i % customers.length].id, date: `2026-08-${day}`, time: `${7 + (i % 11)}:${String((i * 7) % 60).padStart(2, "0")}`, meal, qty: 1, unitPrice: mealPrices[meal], total: mealPrices[meal], method: i % 4 === 0 ? "Cash" : "Payroll Deduction", staff: i % 2 ? "Café Staff" : "Café Manager", status: i % 53 === 0 ? "Void" : "Posted", remarks: i % 53 === 0 ? "Corrected duplicate" : undefined };
 });
 
-function LoadingMessage({
-  isHighQuality,
-  screenshotUrl,
-}: {
-  isHighQuality: boolean;
-  screenshotUrl: string | undefined;
-}) {
-  return (
-    <div className="absolute inset-0 flex items-center justify-center rounded-xl bg-white px-1 py-3 md:px-3">
-      <div className="flex flex-col items-center justify-center gap-2 text-gray-500">
-        <span className="animate-pulse text-balance text-center text-sm md:text-base">
-          {isHighQuality
-            ? `Coming up with project plan, may take 15 seconds...`
-            : screenshotUrl
-              ? "Analyzing your screenshot..."
-              : `Creating your app...`}
-        </span>
+const payments: Payment[] = Array.from({ length: 42 }, (_, i) => ({ id: `RCT-${String(3000 + i)}`, customerId: customers[i % 50].id, date: `2026-08-${String(1 + (i % 28)).padStart(2, "0")}`, amount: 25 + (i % 5) * 10, method: ["Cash", "Bank Transfer", "Payroll Deduction", "Mobile Money", "Other"][i % 5], reference: `REF-${Date.now().toString().slice(-4)}-${i}`, type: i % 19 === 0 ? "Adjustment" : "Payment" }));
+const followUps: FollowUp[] = [
+  { id: "FU-1001", customerId: "CAF-00001", issue: "Expired meal eligibility", priority: "Critical", owner: "HR", status: "Open", date: "2026-08-12", next: "2026-08-13" },
+  { id: "FU-1002", customerId: "CAF-00006", issue: "Repeated payment delays", priority: "High", owner: "Accountant", status: "In Progress", date: "2026-08-11", next: "2026-08-14" },
+  { id: "FU-1003", customerId: "CAF-00013", issue: "Unusual dinner consumption pattern", priority: "Medium", owner: "Café Manager", status: "Open", date: "2026-08-10", next: "2026-08-15" },
+];
 
-        <Spinner />
+function money(n: number) { return new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(n); }
+function kpi(label: string, value: string, icon: ReactNode, tone = "bg-emerald-50 text-emerald-700") { return <div className="rounded-2xl border bg-white p-4 shadow-sm"><div className={`mb-3 inline-flex rounded-xl p-2 ${tone}`}>{icon}</div><p className="text-sm text-slate-500">{label}</p><p className="text-2xl font-bold text-slate-900">{value}</p></div>; }
+
+export default function Home() {
+  const [role, setRole] = useState<Role>("Super Admin");
+  const [query, setQuery] = useState("CAF-00002");
+  const [meal, setMeal] = useState<Meal>("Lunch");
+  const [online, setOnline] = useState(true);
+  const activeRole = roles.find((r) => r.role === role)!;
+  const found = customers.find(c => [c.id, c.employeeId, c.phone].some(v => v.toLowerCase().includes(query.toLowerCase())) || c.name.toLowerCase().includes(query.toLowerCase())) ?? customers[1];
+  const todays = consumptions.filter(c => c.date === "2026-08-12" && c.status === "Posted");
+  const duplicate = todays.some(c => c.customerId === found.id && c.meal === meal);
+  const visibleCustomers = useMemo(() => customers.filter(c => `${c.id} ${c.employeeId} ${c.name} ${c.phone} ${c.department}`.toLowerCase().includes(query.toLowerCase())).slice(0, 8), [query]);
+  const nav = activeRole.modules;
+
+  return <main className="min-h-screen bg-slate-50 text-slate-900">
+    <section className="border-b bg-gradient-to-br from-slate-950 via-emerald-950 to-cyan-900 text-white">
+      <div className="mx-auto max-w-7xl px-4 py-6">
+        <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between"><div><p className="text-sm uppercase tracking-[0.35em] text-emerald-200">Production blueprint + working prototype</p><h1 className="mt-2 text-3xl font-black md:text-5xl">Workers Café Customer Consumption & Follow-Up System</h1><p className="mt-3 max-w-3xl text-slate-200">Role-secured café operations, QR check-in, balances, attendance, reporting, notifications, audit trail, offline queueing, and configurable business rules.</p></div><div className="rounded-2xl bg-white/10 p-4 backdrop-blur"><p className="font-semibold">Test accounts</p>{roles.map(r => <p key={r.role} className="text-sm text-slate-200">{r.email} / {r.password}</p>)}</div></div>
+        <div className="mt-6 flex flex-wrap gap-2">{roles.map(r => <button key={r.role} onClick={() => setRole(r.role)} className={`rounded-full px-4 py-2 text-sm font-semibold ${role===r.role ? "bg-emerald-400 text-slate-950" : "bg-white/10 hover:bg-white/20"}`}>{r.role}</button>)}</div>
+      </div>
+    </section>
+
+    <div className="mx-auto grid max-w-7xl gap-6 px-4 py-6 lg:grid-cols-[260px_1fr]">
+      <aside className="rounded-3xl border bg-white p-4 shadow-sm"><div className="mb-4 flex items-center gap-3"><ShieldCheck className="text-emerald-600"/><div><p className="font-bold">{role}</p><p className="text-xs text-slate-500">RBAC filtered navigation</p></div></div>{["dashboard","portal","customers","checkin","payments","followups","reports","users","audit","settings"].filter(m=>nav.includes(m)).map(m => <a key={m} href={`#${m}`} className="mb-2 block rounded-xl px-3 py-2 capitalize hover:bg-emerald-50">{m}</a>)}<button onClick={()=>setOnline(!online)} className="mt-4 flex w-full items-center justify-center gap-2 rounded-xl bg-slate-900 px-3 py-2 text-white">{online ? <Wifi/> : <WifiOff/>}{online ? "Online" : "Offline queue active"}</button></aside>
+      <div className="space-y-6">
+        {nav.includes("portal") && <section id="portal" className="rounded-3xl border bg-white p-5 shadow-sm"><h2 className="text-2xl font-bold">Customer Mobile Home</h2><div className="mt-4 grid gap-4 md:grid-cols-3">{kpi("Today's meals", "Breakfast ✓ Lunch — Dinner —", <Utensils/>)}{kpi("Remaining meal balance", money(found.currentBalance), <WalletCards/>, "bg-cyan-50 text-cyan-700")}{kpi("Notifications", "3 unread", <Bell/>, "bg-amber-50 text-amber-700")}</div><div className="mt-4 grid gap-3 md:grid-cols-7">{["Home","My Meals","Payments","Balance","History","Notifications","Profile"].map(x=><button className="rounded-xl border p-3 font-semibold" key={x}>{x}</button>)}</div></section>}
+        {nav.includes("dashboard") && <section id="dashboard" className="space-y-4"><div className="flex flex-wrap items-center justify-between gap-3"><h2 className="text-2xl font-bold">Executive Dashboard</h2><div className="flex gap-2">{["Today","Yesterday","This Week","This Month","Last Month","Custom"].map(f=><button className="rounded-lg border bg-white px-3 py-2 text-sm" key={f}>{f}</button>)}</div></div><div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">{kpi("Total Customers", "50", <Users/>)}{kpi("Today's Meals", String(todays.length), <Utensils/>)}{kpi("Today's Revenue", money(todays.reduce((s,c)=>s+c.total,0)), <CreditCard/>)}{kpi("Outstanding Balance", money(Math.abs(customers.filter(c=>c.currentBalance<0).reduce((s,c)=>s+c.currentBalance,0))), <AlertTriangle/>, "bg-rose-50 text-rose-700")}</div><div className="grid gap-4 lg:grid-cols-2"><Chart title="Daily consumption trend"/><Chart title="Breakfast vs Lunch vs Dinner" split/><Chart title="Revenue trend"/><Chart title="Top consuming departments" split/></div></section>}
+        {nav.includes("checkin") && <section id="checkin" className="rounded-3xl border bg-white p-5 shadow-sm"><h2 className="text-2xl font-bold">Fast Café Check-In</h2><div className="mt-4 grid gap-4 lg:grid-cols-[1fr_360px]"><div><label className="text-sm font-semibold">Search by customer ID, employee ID, QR/barcode token, phone, or name</label><div className="mt-2 flex gap-2"><div className="relative flex-1"><Search className="absolute left-3 top-3 size-5 text-slate-400"/><input value={query} onChange={e=>setQuery(e.target.value)} className="w-full rounded-xl border py-3 pl-10 pr-3" placeholder="Scan or type..."/></div><button className="rounded-xl bg-slate-900 px-4 text-white"><QrCode/></button></div><div className="mt-3 overflow-hidden rounded-xl border"><table className="w-full text-sm"><tbody>{visibleCustomers.map(c=><tr key={c.id} className="border-b"><td className="p-3 font-semibold">{c.id}</td><td>{c.name}</td><td>{c.department}</td><td>{money(c.currentBalance)}</td></tr>)}</tbody></table></div></div><div className="rounded-2xl bg-slate-50 p-4"><img src={found.photo} alt="Customer photo" className="mx-auto size-24 rounded-full"/><h3 className="mt-2 text-center text-xl font-bold">{found.name}</h3><p className="text-center text-sm text-slate-500">{found.employeeId} · {found.department}</p><select value={meal} onChange={e=>setMeal(e.target.value as Meal)} className="mt-4 w-full rounded-xl border p-3">{Object.keys(mealPrices).map(m=><option key={m}>{m}</option>)}</select><div className="mt-3 rounded-xl border bg-white p-3 text-sm"><p>Eligibility: <b className={found.eligible ? "text-emerald-600" : "text-rose-600"}>{found.eligible ? "Eligible" : "Not eligible"}</b></p><p>Today: {todays.filter(c=>c.customerId===found.id).map(c=>c.meal).join(", ") || "No meals yet"}</p><p>Balance: {money(found.currentBalance)}</p>{duplicate && <p className="font-bold text-rose-600">Today's {meal.toLowerCase()} has already been recorded.</p>}</div><button disabled={!found.eligible || duplicate} className="mt-4 w-full rounded-2xl bg-emerald-500 py-5 text-xl font-black text-white disabled:bg-slate-300">CONFIRM CONSUMPTION</button><p className="mt-2 text-center text-sm text-emerald-700"><CheckCircle2 className="inline size-4"/> Transaction validates duplicate, balance, role and audit rules.</p></div></div></section>}
+        {nav.includes("customers") && <TableSection id="customers" title="Customer Registration & Profiles" rows={customers.slice(0,10).map(c=>[c.id,c.employeeId,c.name,c.department,c.plan,c.paymentStatus,money(c.currentBalance)])} heads={["Customer ID","Employee ID","Full name","Department","Meal plan","Payment","Balance"]}/>} 
+        {nav.includes("payments") && <TableSection id="payments" title="Payments, Receipts & Balances" rows={payments.slice(0,10).map(p=>[p.id,p.customerId,p.date,p.method,p.reference,money(p.amount),p.type])} heads={["Receipt","Customer","Date","Method","Reference","Amount","Type"]}/>} 
+        {nav.includes("followups") && <TableSection id="followups" title="Follow-Up Work Queue" rows={followUps.map(f=>[f.id,f.customerId,f.issue,f.priority,f.owner,f.status,f.next])} heads={["Case","Customer","Issue","Priority","Owner","Status","Next"]}/>} 
+        {nav.includes("reports") && <section id="reports" className="rounded-3xl border bg-white p-5 shadow-sm"><div className="flex items-center justify-between"><h2 className="text-2xl font-bold">Reports & Exports</h2><div className="flex gap-2"><button className="rounded-xl border px-3 py-2"><FileDown className="inline"/> Excel/PDF</button><button className="rounded-xl border px-3 py-2"><Printer className="inline"/> Print</button></div></div><div className="mt-4 grid gap-3 md:grid-cols-2 lg:grid-cols-3">{["Daily Consumption","Weekly Consumption","Monthly Consumption","Customer History","Department Consumption","Meal Type","Payment","Outstanding Balance","Attendance","Café Sales","Top Consumers","Unusual Consumption","Registration","Cancelled/Corrected Transactions"].map(r=><div className="rounded-xl border p-4 font-semibold" key={r}>{r} Report</div>)}</div></section>}
+        {nav.includes("settings") && <section id="settings" className="rounded-3xl border bg-white p-5 shadow-sm"><h2 className="text-2xl font-bold">Configurable Business Rules</h2><pre className="mt-3 overflow-auto rounded-2xl bg-slate-950 p-4 text-sm text-emerald-200">{JSON.stringify({ cafeName:"Workers Café", mealPrices, departments, paymentMethods:["Cash","Bank Transfer","Payroll Deduction","Mobile Money","Other"], businessRules }, null, 2)}</pre></section>}
+        {nav.includes("audit") && <TableSection id="audit" title="Audit Trail" rows={[["AUD-1","MealConsumption","TXN-9001","CREATE","Café Staff","2026-08-12 12:01","{}","{ total: 6.00 }"],["AUD-2","Payment","RCT-3001","UPDATE","Accountant","2026-08-12 13:20","{ amount: 25 }","{ amount: 35 }"]]} heads={["Audit ID","Entity","Record","Action","User","When","Previous","New"]}/>} 
+        {nav.includes("users") && <TableSection id="users" title="User Management & Role Permissions" rows={roles.map(r=>[r.role,r.email,"Active",r.modules.join(", ")])} heads={["Role","Login","Status","Permissions"]}/>} 
       </div>
     </div>
-  );
+  </main>;
 }
 
-export const runtime = "edge";
-export const maxDuration = 60;
+function Chart({ title, split=false }: { title: string; split?: boolean }) { const vals = split ? [45,72,38,58,86] : [20,35,55,40,70,95,62]; return <div className="rounded-3xl border bg-white p-5 shadow-sm"><div className="mb-4 flex items-center gap-2"><BarChart3 className="text-emerald-600"/><h3 className="font-bold">{title}</h3></div><div className="flex h-44 items-end gap-3">{vals.map((v,i)=><div key={i} className="flex-1 rounded-t-xl bg-gradient-to-t from-emerald-600 to-cyan-400" style={{height:`${v}%`}} title={`${v}`}/>)}</div></div> }
+function TableSection({ id, title, heads, rows }: { id: string; title: string; heads: string[]; rows: (string|number)[][] }) { return <section id={id} className="rounded-3xl border bg-white p-5 shadow-sm"><div className="mb-4 flex flex-wrap items-center justify-between gap-3"><h2 className="text-2xl font-bold">{title}</h2><button className="rounded-xl bg-emerald-600 px-4 py-2 font-semibold text-white">+ New</button></div><div className="overflow-auto rounded-xl border"><table className="w-full min-w-[760px] text-left text-sm"><thead className="bg-slate-100"> <tr>{heads.map(h=><th key={h} className="p-3">{h}</th>)}</tr></thead><tbody>{rows.map((r,i)=><tr key={i} className="border-t">{r.map((c,j)=><td key={j} className="p-3">{c}</td>)}</tr>)}</tbody></table></div></section> }

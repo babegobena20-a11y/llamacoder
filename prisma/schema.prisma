@@ -45,3 +45,270 @@ model Message {
   @@index([chatId])
   @@index([chatId, createdAt])
 }
+
+enum CafeRoleName {
+  SUPER_ADMIN
+  CAFE_MANAGER
+  CAFE_STAFF
+  ACCOUNTANT
+  HR_MANAGER
+  CUSTOMER
+}
+
+enum CafeAccountStatus {
+  ACTIVE
+  INACTIVE
+  SUSPENDED
+  CLOSED
+}
+
+enum CafeTransactionStatus {
+  POSTED
+  VOID
+  CANCELLED
+  CORRECTED
+}
+
+enum CafeMealName {
+  BREAKFAST
+  LUNCH
+  DINNER
+  OTHER
+}
+
+model CafeRole {
+  id          String        @id @default(cuid())
+  name        CafeRoleName  @unique
+  description String
+  permissions Json
+  users       CafeUser[]
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+}
+
+model CafeUser {
+  id           String            @id @default(cuid())
+  email        String            @unique
+  passwordHash String
+  fullName     String
+  roleId       String
+  role         CafeRole          @relation(fields: [roleId], references: [id])
+  status       CafeAccountStatus @default(ACTIVE)
+  customer     CafeCustomer?
+  auditLogs    CafeAuditLog[]
+  createdAt    DateTime          @default(now())
+  updatedAt    DateTime          @updatedAt
+
+  @@index([roleId, status])
+}
+
+model CafeDepartment {
+  id        String         @id @default(cuid())
+  name      String         @unique
+  code      String         @unique
+  manager   String?
+  customers CafeCustomer[]
+  settings  Json?
+  createdAt DateTime       @default(now())
+  updatedAt DateTime       @updatedAt
+}
+
+model CafeCustomer {
+  id                 String                 @id @default(cuid())
+  customerId         String                 @unique
+  employeeId         String                 @unique
+  userId             String?                @unique
+  user               CafeUser?              @relation(fields: [userId], references: [id])
+  fullName           String
+  phone              String
+  departmentId       String
+  department         CafeDepartment         @relation(fields: [departmentId], references: [id])
+  position           String
+  gender             String
+  photoUrl           String?
+  employmentStatus   String
+  registrationDate   DateTime               @default(now())
+  cafeEligible       Boolean                @default(true)
+  eligibilityExpires DateTime?
+  mealPlan           String
+  monthlyLimit       Decimal                @db.Decimal(12, 2)
+  paymentStatus      String
+  currentBalance     Decimal                @default(0) @db.Decimal(12, 2)
+  accountStatus      CafeAccountStatus      @default(ACTIVE)
+  secureQrTokenHash  String                 @unique
+  notes              String?
+  consumptions       CafeMealConsumption[]
+  attendances        CafeAttendance[]
+  payments           CafePayment[]
+  balanceEntries     CafeBalanceLedger[]
+  followUps          CafeFollowUp[]
+  notifications      CafeNotification[]
+  createdById        String?
+  updatedById        String?
+  createdAt          DateTime               @default(now())
+  updatedAt          DateTime               @updatedAt
+
+  @@index([fullName])
+  @@index([phone])
+  @@index([departmentId, accountStatus])
+}
+
+model CafeMealType {
+  id           String                 @id @default(cuid())
+  name         CafeMealName           @unique
+  active       Boolean                @default(true)
+  prices       CafeMealPrice[]
+  consumptions CafeMealConsumption[]
+}
+
+model CafeMealPrice {
+  id         String       @id @default(cuid())
+  mealTypeId String
+  mealType   CafeMealType @relation(fields: [mealTypeId], references: [id])
+  price      Decimal      @db.Decimal(12, 2)
+  validFrom  DateTime
+  validTo    DateTime?
+  createdAt  DateTime     @default(now())
+
+  @@index([mealTypeId, validFrom, validTo])
+}
+
+model CafeMealConsumption {
+  id            String                @id @default(cuid())
+  transactionNo String                @unique
+  customerId    String
+  customer      CafeCustomer          @relation(fields: [customerId], references: [id])
+  mealTypeId    String
+  mealType      CafeMealType          @relation(fields: [mealTypeId], references: [id])
+  consumedAt    DateTime
+  quantity      Decimal               @db.Decimal(10, 2)
+  unitPrice     Decimal               @db.Decimal(12, 2)
+  totalAmount   Decimal               @db.Decimal(12, 2)
+  paymentMethod String
+  status        CafeTransactionStatus @default(POSTED)
+  recordedById  String
+  remarks       String?
+  voidReason    String?
+  createdAt     DateTime              @default(now())
+  updatedAt     DateTime              @updatedAt
+
+  @@index([customerId, consumedAt])
+  @@index([mealTypeId, consumedAt])
+  @@index([status])
+}
+
+model CafeAttendance {
+  id         String       @id @default(cuid())
+  customerId String
+  customer   CafeCustomer @relation(fields: [customerId], references: [id])
+  date       DateTime
+  source     String
+  present    Boolean      @default(true)
+  createdAt  DateTime     @default(now())
+
+  @@unique([customerId, date])
+  @@index([date, present])
+}
+
+model CafePayment {
+  id            String                @id @default(cuid())
+  receiptNo     String                @unique
+  customerId    String
+  customer      CafeCustomer          @relation(fields: [customerId], references: [id])
+  amount        Decimal               @db.Decimal(12, 2)
+  paymentDate   DateTime
+  paymentMethod String
+  referenceNo   String?
+  type          String
+  status        CafeTransactionStatus @default(POSTED)
+  receivedById  String
+  createdAt     DateTime              @default(now())
+  updatedAt     DateTime              @updatedAt
+
+  @@index([customerId, paymentDate])
+  @@index([paymentMethod, status])
+}
+
+model CafeBalanceLedger {
+  id          String       @id @default(cuid())
+  customerId  String
+  customer    CafeCustomer @relation(fields: [customerId], references: [id])
+  entryDate   DateTime
+  entryType   String
+  debit       Decimal      @default(0) @db.Decimal(12, 2)
+  credit      Decimal      @default(0) @db.Decimal(12, 2)
+  balance     Decimal      @db.Decimal(12, 2)
+  referenceNo String
+  createdById String
+  createdAt   DateTime     @default(now())
+
+  @@index([customerId, entryDate])
+}
+
+model CafeFollowUp {
+  id                 String       @id @default(cuid())
+  customerId         String
+  customer           CafeCustomer @relation(fields: [customerId], references: [id])
+  issue              String
+  dateIdentified     DateTime
+  priority           String
+  responsibleStaffId String
+  actionTaken        String?
+  followUpDate       DateTime
+  status             String
+  resolution         String?
+  notes              String?
+  createdAt          DateTime     @default(now())
+  updatedAt          DateTime     @updatedAt
+
+  @@index([status, priority, followUpDate])
+}
+
+model CafeNotification {
+  id         String       @id @default(cuid())
+  customerId String?
+  customer   CafeCustomer? @relation(fields: [customerId], references: [id])
+  title      String
+  message    String
+  type       String
+  readAt     DateTime?
+  createdAt  DateTime     @default(now())
+
+  @@index([customerId, readAt])
+}
+
+model CafeAnnouncement {
+  id          String   @id @default(cuid())
+  title       String
+  body        String
+  audience    String
+  publishedAt DateTime
+  expiresAt   DateTime?
+  createdById String
+  createdAt   DateTime @default(now())
+}
+
+model CafeAuditLog {
+  id            String   @id @default(cuid())
+  actorUserId   String
+  actor         CafeUser @relation(fields: [actorUserId], references: [id])
+  entityName    String
+  entityId      String
+  action        String
+  previousValue Json?
+  newValue      Json?
+  ipAddress     String?
+  createdAt     DateTime @default(now())
+
+  @@index([entityName, entityId])
+  @@index([actorUserId, createdAt])
+}
+
+model CafeSetting {
+  id          String   @id @default(cuid())
+  key         String   @unique
+  value       Json
+  description String?
+  updatedById String?
+  updatedAt   DateTime @updatedAt
+}
